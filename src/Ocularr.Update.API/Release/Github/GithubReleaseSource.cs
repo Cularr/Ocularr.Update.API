@@ -20,6 +20,8 @@ namespace Ocularr.Update.API.Release.Github
 
         private static readonly Regex ReleaseFixesGroup = new(@"^\*\s+(?:[0-9a-f]{40}\s+)?(?:Fix(?:ed)?:|\(?fix(?:\([^)]*\))?\)?!?:)\s*(?<text>.*?)(?:\s+by\s+@\S+\s+in\s+https://\S+)?\r*$", RegexOptions.Compiled | RegexOptions.Multiline);
 
+        private static readonly Regex NightlyName = new(@"^Nightly\s+(?<version>\S+)$", RegexOptions.Compiled);
+
         private readonly Config _config;
         private readonly IUpdateService _updateService;
         private readonly IUpdateFileService _updateFileService;
@@ -79,33 +81,72 @@ namespace Ocularr.Update.API.Release.Github
                 })
                 .ConfigureAwait(false);
 
-            var validReleases = releases.ToArray()
-                .Where(r => r.PublishedAt.HasValue && r.TagName.StartsWith("v") && VersionUtil.IsValid(r.TagName.Substring(1)))
-                .OrderByDescending(r => r.PublishedAt)
-                .Take(3)
-                .Reverse()
+            var published = releases
+                .Select(r => (Release: r, Version: ReleaseVersion(r)))
+                .Where(r => r.Release.PublishedAt.HasValue && r.Version != null)
                 .ToArray();
 
-            foreach (var release in validReleases)
+            var validReleases = published
+                .Where(r => r.Release.TagName != Config.Nightly)
+                .OrderByDescending(r => r.Release.PublishedAt)
+                .Take(6)
+                .Reverse()
+                .Concat(published.Where(r => r.Release.TagName == Config.Nightly))
+                .ToArray();
+
+            if (published.Length > 0)
             {
-                var version = release.TagName.Substring(1);
+                var versions = published.Select(r => r.Version).ToHashSet();
 
-                // determine the branch
-                var branch = release.Prerelease ? Config.Develop : Config.Master;
+                await RemoveDeleted(Config.Develop, versions);
+                await RemoveDeleted(Config.Nightly, versions);
+            }
 
-                if (await ProcessRelease(release, branch, version))
+            foreach (var (release, version) in validReleases)
+            {
+                foreach (var branch in Branches(release))
                 {
-                    updated.Add(branch);
-                }
-
-                // releases on master should also appear on develop
-                if (branch == Config.Master && await ProcessRelease(release, Config.Develop, version))
-                {
-                    updated.Add(Config.Develop);
+                    if (await ProcessRelease(release, branch, version))
+                    {
+                        updated.Add(branch);
+                    }
                 }
             }
 
             return updated.ToList();
+        }
+
+        private static string ReleaseVersion(Octokit.Release release)
+        {
+            if (release.TagName == Config.Nightly)
+            {
+                var match = NightlyName.Match(release.Name ?? string.Empty);
+                return match.Success && VersionUtil.IsValid(match.Groups["version"].Value) ? match.Groups["version"].Value : null;
+            }
+
+            return release.TagName.StartsWith("v") && VersionUtil.IsValid(release.TagName.Substring(1)) ? release.TagName.Substring(1) : null;
+        }
+
+        private static string[] Branches(Octokit.Release release)
+        {
+            if (release.TagName == Config.Nightly)
+            {
+                return new[] { Config.Nightly };
+            }
+
+            return release.Prerelease
+                ? new[] { Config.Develop, Config.Nightly }
+                : new[] { Config.Master, Config.Develop, Config.Nightly };
+        }
+
+        private async Task RemoveDeleted(string branch, HashSet<string> versions)
+        {
+            var entities = await _updateService.FindByBranch(branch).ConfigureAwait(false);
+
+            foreach (var entity in entities.Where(x => !versions.Contains(x.Version)))
+            {
+                await _updateService.Delete(entity).ConfigureAwait(false);
+            }
         }
 
         private async Task<bool> ProcessRelease(Octokit.Release release, string branch, string version)

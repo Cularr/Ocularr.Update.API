@@ -35,7 +35,8 @@ namespace Ocularr.Update.API.Test
         [TestCase("Develop", "develop")]
         [TestCase("Master", "master")]
         [TestCase("invalid_branch", "master")]
-        [TestCase("nightly", "master")]
+        [TestCase("nightly", "nightly")]
+        [TestCase("Nightly", "nightly")]
         [TestCase(null, null)]
         public void branches_follow_redirects(string branch, string expected) =>
             Assert.That(new Config { BranchRedirects = new Dictionary<string, string> { ["main"] = "master" } }.MapBranch(branch), Is.EqualTo(expected));

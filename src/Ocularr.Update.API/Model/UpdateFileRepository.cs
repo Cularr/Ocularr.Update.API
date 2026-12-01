@@ -13,6 +13,7 @@ namespace Ocularr.Update.API.Model
         Task<UpdateFileEntity> Find(string version, string branch, OperatingSystem os, Architecture arch, bool installer);
         Task<List<UpdateFileEntity>> Find(string branch, OperatingSystem os, Architecture arch, bool installer, int count);
         Task<List<string>> FileNames(int updateId);
+        Task DeleteByUpdate(int updateId);
     }
 
     public class UpdateFileRepository : BasicRepository<UpdateFileEntity>, IUpdateFileRepository
@@ -48,6 +49,11 @@ namespace Ocularr.Update.API.Model
             var result = await Query(Builder().Where<UpdateFileEntity>(f => f.UpdateId == updateId)).ConfigureAwait(false);
 
             return result.Select(f => f.Filename).ToList();
+        }
+
+        public Task DeleteByUpdate(int updateId)
+        {
+            return Delete(new SqlBuilder().Where<UpdateFileEntity>(f => f.UpdateId == updateId));
         }
 
         protected override SqlBuilder Builder()

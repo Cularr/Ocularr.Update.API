@@ -7,6 +7,7 @@ namespace Ocularr.Update.API
     {
         public const string Master = "master";
         public const string Develop = "develop";
+        public const string Nightly = "nightly";
 
         public string DataDirectory { get; set; }
         public string ApiKey { get; set; }
@@ -27,7 +28,7 @@ namespace Ocularr.Update.API
 
             var mapped = BranchRedirects != null && BranchRedirects.TryGetValue(branch.ToLowerInvariant(), out var redirect) ? redirect : branch.ToLowerInvariant();
 
-            return mapped == Develop ? Develop : Master;
+            return mapped == Develop || mapped == Nightly ? mapped : Master;
         }
     }
 }

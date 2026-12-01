@@ -18,19 +18,17 @@ namespace Ocularr.Update.API.Test
 
         public List<string> Downloads { get; } = new ();
 
+        public HashSet<string> Deleted { get; } = new ();
+
         public static string AssetUrl(string name) => $"https://downloads.test/{name}";
 
         public static byte[] AssetBytes(string name) => Encoding.UTF8.GetBytes(name);
 
         public void AddRelease(string version, bool prerelease, params string[] assets) =>
-            Releases.Insert(0, new
-            {
-                tag_name = $"v{version}",
-                prerelease,
-                published_at = DateTimeOffset.UtcNow.AddMinutes(Releases.Count),
-                body = "* New: Something by @someone in https://github.com/Cularr/Ocularr/pull/1",
-                assets = assets.Select(x => new { name = x, browser_download_url = AssetUrl(x) }).ToArray()
-            });
+            AddRelease($"v{version}", version, prerelease, assets);
+
+        public void AddNightly(string version, params string[] assets) =>
+            AddRelease("nightly", $"Nightly {version}", true, assets);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -44,7 +42,7 @@ namespace Ocularr.Update.API.Test
                 });
             }
 
-            if (uri.Host == "downloads.test")
+            if (uri.Host == "downloads.test" && !Deleted.Contains(uri.AbsolutePath.TrimStart('/')))
             {
                 lock (Downloads)
                 {
@@ -59,5 +57,16 @@ namespace Ocularr.Update.API.Test
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request });
         }
+
+        private void AddRelease(string tag, string name, bool prerelease, string[] assets) =>
+            Releases.Insert(0, new
+            {
+                tag_name = tag,
+                name,
+                prerelease,
+                published_at = DateTimeOffset.UtcNow.AddMinutes(Releases.Count),
+                body = "* New: Something by @someone in https://github.com/Cularr/Ocularr/pull/1",
+                assets = assets.Select(x => new { name = x, browser_download_url = AssetUrl(x) }).ToArray()
+            });
     }
 }
